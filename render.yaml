@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: gonegg-ws
+    env: node
+    plan: free
+    autoDeploy: true
+    buildCommand: npm install
+    startCommand: npm run start:ws
+    healthCheckPath: /health

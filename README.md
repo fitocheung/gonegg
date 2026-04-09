@@ -78,18 +78,57 @@ http://192.168.1.20:3000
 
 #### Step 1：部署 WebSocket Server 到 Render
 
+你而家個 repo 已經有 `render.yaml`，所以可以用兩種方式：
+
+##### 方法 1：用 Blueprint（最方便）
+
+1. 登入 Render
+2. 右上角按 **New +**
+3. 選 **Blueprint**
+4. 連結你的 GitHub repo：`fitocheung/gonegg`
+5. Render 會自動讀取 repo 入面的 `render.yaml`
+6. 直接按 **Apply** / **Create Resources**
+
+Render 會自動建立一個 Web Service：
+
+- Name: `gonegg-ws`
+- Build Command: `npm install`
+- Start Command: `npm run start:ws`
+- Health Check: `/health`
+
+##### 方法 2：手動建立 Web Service
+
 建立一個新的 Web Service，指向這個 repo，設定：
 
 - **Build Command**：`npm install`
 - **Start Command**：`npm run start:ws`
-- **Environment Variable**：
-  - `PORT=10000`（或用 Render 預設 PORT 也可以）
+- **Health Check Path**：`/health`
 
 部署完成後，你會得到一個公開位址，例如：
 
 ```text
+https://gonegg-ws.onrender.com
+```
+
+前端要填嘅 WebSocket 位址則係：
+
+```text
 wss://gonegg-ws.onrender.com
 ```
+
+你亦可以先測試 Render server 是否正常：
+
+```text
+https://gonegg-ws.onrender.com/health
+```
+
+如果見到類似：
+
+```json
+{"ok":true,"service":"gonegg-ws"}
+```
+
+即代表 WebSocket server 已經成功上線。
 
 #### Step 2：部署前端到 Vercel
 
@@ -99,7 +138,21 @@ wss://gonegg-ws.onrender.com
 NEXT_PUBLIC_WS_URL=wss://gonegg-ws.onrender.com
 ```
 
-之後重新部署前端。
+建議實際步驟：
+
+1. 登入 Vercel
+2. 按 **Add New...** → **Project**
+3. Import GitHub repo：`fitocheung/gonegg`
+4. Framework Preset 保持 **Next.js**
+5. 在 **Environment Variables** 加入：
+
+```bash
+NEXT_PUBLIC_WS_URL=wss://你的-render-domain.onrender.com
+```
+
+6. 按 **Deploy**
+
+如果你之後改咗 `NEXT_PUBLIC_WS_URL`，記得去 Vercel 按 **Redeploy**。
 
 #### Step 3：手機直接打開前端網址
 
@@ -155,6 +208,17 @@ PORT=3001
 4. 所有人用手機開前端網址進房
 
 呢組對你依家個專案改動最少。
+
+### 部署完成後你要做的檢查
+
+1. 打開 Vercel 前端網址
+2. 開 browser console，確認無 WebSocket 連線錯誤
+3. 用兩部手機進入同一房號
+4. 確認可以 join、ready、發牌、出牌
+5. 如果連唔到，先檢查：
+   - Vercel 的 `NEXT_PUBLIC_WS_URL` 有冇寫成 `wss://`
+   - Render server 有冇成功開到 `/health`
+   - Render service 有冇睡眠 / 重啟中
 
 ## 📁 專案結構
 

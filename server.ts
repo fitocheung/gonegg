@@ -3,6 +3,7 @@
 // 執行：npx tsx server.js
 // ============================================================
 
+import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
 import {
   registerClient,
@@ -15,7 +16,18 @@ import {
 resetAllRooms();
 
 const PORT = Number(process.env.PORT) || 3001;
-const wss = new WebSocketServer({ port: PORT });
+const server = createServer((req, res) => {
+  if (req.url === '/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, service: 'gonegg-ws' }));
+    return;
+  }
+
+  res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+  res.end('Gonegg WebSocket server is running. Health check: /health\n');
+});
+
+const wss = new WebSocketServer({ server });
 
 // 簡單短 ID 生成
 function shortId() {
@@ -47,4 +59,25 @@ wss.on('connection', (ws) => {
   });
 });
 
-console.log(`🎴 摜蛋 WebSocket Server running on ws://localhost:${PORT}`);
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`[server] HTTP health check ready on http://0.0.0.0:${PORT}/health`);
+  console.log(`🎴 摜蛋 WebSocket Server running on ws://localhost:${PORT}`);
+});
+
+function shutdown(signal: string) {
+  console.log(`[server] ${signal} received, shutting down gracefully...`);
+  wss.clients.forEach((client) => {
+    try {
+      client.close();
+    } catch {}
+  });
+
+  server.close(() => {
+    process.exit(0);
+  });
+
+  setTimeout(() => process.exit(1), 5000).unref();
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
