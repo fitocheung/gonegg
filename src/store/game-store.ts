@@ -4,7 +4,7 @@
 // ============================================================
 
 import { create } from 'zustand';
-import type { Card, ClientRoomState, Play, RecommendationMode, Seat, ServerMessage } from '../lib/types';
+import type { Card, ClientRoomState, Play, RecommendationMode, RoomSummary, Seat, ServerMessage } from '../lib/types';
 import { buildAllDecks } from '../lib/deck';
 import { suggestPlayWithStrategy } from '../lib/analyzer';
 
@@ -27,6 +27,7 @@ interface GameStore {
 
   // 房間
   roomId: string | null;
+  rooms: RoomSummary[];
   roomState: ClientRoomState | null;
   handCards: Card[];           // 自己的手牌
   selectedCardIds: Set<string>; // 選中的牌
@@ -39,8 +40,11 @@ interface GameStore {
 
   // 動作
   connect: (playerId: string) => void;
+  setNickname: (nickname: string) => void;
   reconnect: () => void;
   disconnect: () => void;
+  listRooms: () => void;
+  createRoom: () => void;
   joinRoom: (roomId: string, nickname: string) => void;
   sendReady: () => void;
   sendAddBot: (mode?: RecommendationMode) => void;
@@ -63,6 +67,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   nickname: null,
   mySeat: null,
   roomId: null,
+  rooms: [],
   roomState: null,
   handCards: [],
   selectedCardIds: new Set(),
@@ -104,6 +109,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     };
   },
 
+  setNickname: (nickname) => set({ nickname }),
+
   reconnect: () => {
     const { playerId, roomId, nickname } = get();
     if (!playerId || !roomId || !nickname) return;
@@ -122,7 +129,19 @@ export const useGameStore = create<GameStore>((set, get) => ({
   disconnect: () => {
     const ws = get().ws;
     if (ws) ws.close();
-    set({ ws: null, connected: false, roomId: null, nickname: null, mySeat: null, roomState: null, handCards: [], selectedCardIds: new Set(), recommendationReason: null });
+    set({ ws: null, connected: false, roomId: null, mySeat: null, roomState: null, rooms: [], handCards: [], selectedCardIds: new Set(), recommendationReason: null });
+  },
+
+  listRooms: () => {
+    const ws = get().ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ type: 'LIST_ROOMS', playerId: get().playerId ?? undefined }));
+  },
+
+  createRoom: () => {
+    const ws = get().ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ type: 'CREATE_ROOM' }));
   },
 
   joinRoom: (roomId, nickname) => {
@@ -249,12 +268,30 @@ function handleServerMessage(
       set({
         mySeat: msg2.seat,
         roomState: msg2.roomState,
+        rooms: [],
         handCards,
         selectedCardIds: new Set(),
         recommendationReason: null,
         lastAction: null,
         errorMsg: null,
       });
+      break;
+    }
+
+    case 'ROOM_LIST': {
+      set({ rooms: msg.rooms });
+      break;
+    }
+
+    case 'ROOM_CREATED': {
+      const nickname = get().nickname;
+      if (!nickname) {
+        set({ errorMsg: '請先輸入名字' });
+        setTimeout(() => set({ errorMsg: null }), 3000);
+        break;
+      }
+
+      get().joinRoom(msg.roomId, nickname);
       break;
     }
 

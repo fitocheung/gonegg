@@ -506,6 +506,7 @@ export function toClientState(room: RoomState, forSeat?: Seat): ClientRoomState 
       return {
         seat: p.seat,
         playerId: p.playerId,
+        nickname: p.nickname,
         team: p.team,
         remaining: p.remaining,
         isReady: p.isReady,

@@ -3,7 +3,7 @@
 // 部署時可替換成 Cloudflare Durable Objects
 // ============================================================
 
-import type { ClientMessage, RecommendationMode, RoomState, Seat, PlayerState, ServerMessage } from './types';
+import type { ClientMessage, RecommendationMode, RoomState, RoomSummary, Seat, PlayerState, ServerMessage } from './types';
 import { SEAT_TO_TEAM } from './types';
 import { decideBotAction } from './bot-engine';
 import {
@@ -49,6 +49,14 @@ function createRoom(roomId: string): RoomState {
   };
 }
 
+function generateRoomId(): string {
+  let roomId = '';
+  do {
+    roomId = Math.random().toString(36).substring(2, 6).toUpperCase();
+  } while (rooms.has(roomId));
+  return roomId;
+}
+
 function findEmptySeat(room: RoomState): Seat | null {
   for (const seat of [0, 1, 2, 3] as Seat[]) {
     if (!room.players[seat]) return seat;
@@ -56,8 +64,34 @@ function findEmptySeat(room: RoomState): Seat | null {
   return null;
 }
 
+function buildRoomSummary(room: RoomState, playerId?: string): RoomSummary {
+  const occupiedPlayers = ([0, 1, 2, 3] as Seat[])
+    .map((seat) => room.players[seat])
+    .filter((player): player is PlayerState => player !== null);
+
+  const humanCount = occupiedPlayers.filter((player) => isHumanOwnedSeat(player)).length;
+  const botCount = occupiedPlayers.length - humanCount;
+  const alreadyInRoom = playerId ? findSeatByPlayerId(room, playerId) !== null : false;
+
+  return {
+    roomId: room.roomId,
+    phase: room.phase,
+    playerCount: occupiedPlayers.length,
+    humanCount,
+    botCount,
+    canJoin: alreadyInRoom || (room.phase === 'LOBBY' && findEmptySeat(room) !== null),
+  };
+}
+
+function getRoomSummaries(playerId?: string): RoomSummary[] {
+  return Array.from(rooms.values())
+    .map((room) => buildRoomSummary(room, playerId))
+    .filter((room) => room.playerCount > 0)
+    .sort((a, b) => a.roomId.localeCompare(b.roomId));
+}
+
 function broadcast(room: RoomState, message: ServerMessage, excludeSeat?: Seat): void {
-  for (const [playerId, client] of clients) {
+  for (const client of clients.values()) {
     if (client.roomId !== room.roomId) continue;
     if (excludeSeat !== undefined && client.seat === excludeSeat) continue;
     try {
@@ -70,6 +104,20 @@ function sendTo(ws: import('ws').WebSocket, message: ServerMessage): void {
   try {
     ws.send(JSON.stringify(message));
   } catch {}
+}
+
+function sendRoomList(client: ConnectedClient): void {
+  sendTo(client.ws, {
+    type: 'ROOM_LIST',
+    rooms: getRoomSummaries(client.playerId),
+  });
+}
+
+function broadcastLobbyRoomLists(): void {
+  for (const client of clients.values()) {
+    if (client.roomId) continue;
+    sendRoomList(client);
+  }
 }
 
 /** 把目前回合的手牌單播給每位玩家 */
@@ -100,6 +148,7 @@ function maybeStartRound(room: RoomState): void {
     initRound(room);
     broadcast(room, { type: 'STATE_SYNC', roomState: toClientState(room) });
     sendHandsToAll(room);
+    broadcastLobbyRoomLists();
     runBotTurns(room);
   }
 }
@@ -171,6 +220,12 @@ export function handleMessage(client: ConnectedClient, raw: string): void {
   }
 
   switch (msg.type) {
+    case 'LIST_ROOMS':
+      handleListRooms(client, msg.playerId);
+      break;
+    case 'CREATE_ROOM':
+      handleCreateRoom(client);
+      break;
     case 'JOIN_ROOM':
       handleJoin(client, msg.roomId, msg.playerId, msg.nickname);
       break;
@@ -202,6 +257,26 @@ export function handleMessage(client: ConnectedClient, raw: string): void {
       handleGetState(client);
       break;
   }
+}
+
+function handleListRooms(client: ConnectedClient, playerId?: string): void {
+  if (playerId && !client.roomId && client.playerId !== playerId) {
+    clients.delete(client.playerId);
+    client.playerId = playerId;
+    clients.set(playerId, client);
+  }
+
+  sendTo(client.ws, {
+    type: 'ROOM_LIST',
+    rooms: getRoomSummaries(playerId ?? client.playerId),
+  });
+}
+
+function handleCreateRoom(client: ConnectedClient): void {
+  sendTo(client.ws, {
+    type: 'ROOM_CREATED',
+    roomId: generateRoomId(),
+  });
 }
 
 function handleJoin(client: ConnectedClient, roomId: string, playerId: string, nickname: string): void {
@@ -262,6 +337,7 @@ function handleJoin(client: ConnectedClient, roomId: string, playerId: string, n
     }
 
     client.seat = existingSeat;
+    player.nickname = nickname;
     player.isBot = false;
     player.isProxyBot = false;
     player.isDisconnected = false;
@@ -276,6 +352,10 @@ function handleJoin(client: ConnectedClient, roomId: string, playerId: string, n
     });
 
     broadcast(room, { type: 'STATE_SYNC', roomState: toClientState(room) });
+    broadcastLobbyRoomLists();
+    if (room.phase === 'PLAYING') {
+      runBotTurns(room);
+    }
     return;
   }
 
@@ -288,6 +368,7 @@ function handleJoin(client: ConnectedClient, roomId: string, playerId: string, n
   client.seat = seat;
   room.players[seat] = {
     playerId,
+    nickname,
     seat,
     handCardIds: [],
     remaining: 0,
@@ -313,6 +394,7 @@ function handleJoin(client: ConnectedClient, roomId: string, playerId: string, n
 
   // 同步房間狀態給所有人
   broadcast(room, { type: 'STATE_SYNC', roomState: toClientState(room) });
+  broadcastLobbyRoomLists();
 }
 
 function handleReady(client: ConnectedClient): void {
@@ -356,6 +438,7 @@ function handleAddBot(client: ConnectedClient, mode: RecommendationMode = 'balan
   room.playerStats[seat] = createEmptyPlayerStats(room.players[seat]!);
 
   broadcast(room, { type: 'STATE_SYNC', roomState: toClientState(room) });
+  broadcastLobbyRoomLists();
   maybeStartRound(room);
 }
 
@@ -376,6 +459,7 @@ function handleRemoveBot(client: ConnectedClient, seat: Seat): void {
   room.players[seat] = null;
   room.playerStats[seat] = null;
   broadcast(room, { type: 'STATE_SYNC', roomState: toClientState(room) });
+  broadcastLobbyRoomLists();
 }
 
 function handleSetBotMode(client: ConnectedClient, seat: Seat, mode: RecommendationMode): void {
@@ -484,6 +568,7 @@ export function onClose(client: ConnectedClient): void {
     if (room.phase === 'PLAYING') {
       runBotTurns(room);
     }
+    broadcastLobbyRoomLists();
     return;
   }
 
@@ -501,6 +586,8 @@ export function onClose(client: ConnectedClient): void {
   if (remaining.length === 0 || !hasHumanOwnedPlayer) {
     rooms.delete(client.roomId);
   }
+
+  broadcastLobbyRoomLists();
 }
 
 export function registerClient(ws: import('ws').WebSocket, playerId: string): ConnectedClient {

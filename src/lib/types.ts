@@ -36,6 +36,7 @@ export const SEAT_TO_TEAM: Record<Seat, Team> = {
 /** 玩家在房間內的狀態 */
 export interface PlayerState {
   playerId: string;
+  nickname?: string;
   seat: Seat;
   handCardIds: string[];
   remaining: number;
@@ -173,6 +174,7 @@ export interface ClientRoomState {
   players: Array<{
     seat: Seat;
     playerId: string;
+    nickname?: string;
     team: Team;
     remaining: number;
     isReady: boolean;
@@ -189,9 +191,20 @@ export interface ClientRoomState {
   mySeat?: Seat;
 }
 
+export interface RoomSummary {
+  roomId: string;
+  phase: RoomPhase;
+  playerCount: number;
+  humanCount: number;
+  botCount: number;
+  canJoin: boolean;
+}
+
 /** WebSocket 訊息：客戶端 -> 伺服器 */
 export type ClientMessage =
   | { type: 'JOIN_ROOM'; roomId: string; playerId: string; nickname: string }
+  | { type: 'LIST_ROOMS'; playerId?: string }
+  | { type: 'CREATE_ROOM' }
   | { type: 'READY' }
   | { type: 'ADD_BOT'; mode?: RecommendationMode }
   | { type: 'REMOVE_BOT'; seat: Seat }
@@ -205,6 +218,8 @@ export type ClientMessage =
 /** WebSocket 訊息：伺服器 -> 客戶端 */
 export type ServerMessage =
   | { type: 'JOINED'; seat: Seat; roomState: ClientRoomState; handCardIds: string[] }
+  | { type: 'ROOM_LIST'; rooms: RoomSummary[] }
+  | { type: 'ROOM_CREATED'; roomId: string }
   | { type: 'PLAYER_JOINED'; seat: Seat; playerId: string; nickname: string; team: Team }
   | { type: 'PLAYER_LEFT'; seat: Seat }
   | { type: 'STATE_SYNC'; roomState: ClientRoomState }

@@ -2,26 +2,33 @@
 
 import React, { useEffect, useState } from 'react';
 import { useGameStore } from '@/store/game-store';
-import type { ClientRoomState, RecommendationMode, Seat } from '@/lib/types';
+import type { ClientRoomState, RecommendationMode, RoomSummary, Seat } from '@/lib/types';
 
 export default function Lobby() {
-  const [roomId, setRoomId] = useState('');
-  const [nickname, setNickname] = useState('');
+  const [nicknameInput, setNicknameInput] = useState('');
   const [playerId, setPlayerId] = useState('');
   const [hydrated, setHydrated] = useState(false);
 
-  const { connect, joinRoom, connected, roomState } = useGameStore();
+  const {
+    connect,
+    joinRoom,
+    connected,
+    roomState,
+    nickname,
+    rooms,
+    listRooms,
+    createRoom,
+    setNickname,
+  } = useGameStore();
 
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const savedPlayerId = localStorage.getItem('gonegg_player_id');
-    const savedRoomId = localStorage.getItem('gonegg_room_id');
     const savedNickname = localStorage.getItem('gonegg_nickname');
     const resolvedPlayerId = savedPlayerId ?? Math.random().toString(36).substring(2, 10);
 
-    if (savedRoomId) setRoomId(savedRoomId);
-    if (savedNickname) setNickname(savedNickname);
+    if (savedNickname) setNicknameInput(savedNickname);
     setPlayerId(resolvedPlayerId);
     localStorage.setItem('gonegg_player_id', resolvedPlayerId);
     setHydrated(true);
@@ -35,30 +42,37 @@ export default function Lobby() {
 
   useEffect(() => {
     if (typeof window === 'undefined' || !hydrated) return;
-    localStorage.setItem('gonegg_room_id', roomId);
-  }, [hydrated, roomId]);
+    localStorage.setItem('gonegg_nickname', nicknameInput);
+  }, [hydrated, nicknameInput]);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !hydrated) return;
-    localStorage.setItem('gonegg_nickname', nickname);
-  }, [hydrated, nickname]);
-
-  const handleConnect = () => {
-    if (!roomId.trim() || !nickname.trim() || !playerId) return;
+    if (!hydrated || !playerId || !nickname || roomState || connected) return;
     connect(playerId);
-    // 等待連線後自動加入
-    const checkConnected = setInterval(() => {
-      const { connected: conn } = useGameStore.getState();
-      if (conn) {
-        clearInterval(checkConnected);
-        joinRoom(roomId.trim(), nickname.trim());
-      }
-    }, 100);
-    // 最多等 3 秒
-    setTimeout(() => clearInterval(checkConnected), 3000);
+  }, [hydrated, playerId, nickname, roomState, connected, connect]);
+
+  useEffect(() => {
+    if (!connected || !nickname || roomState) return;
+    listRooms();
+    const timer = window.setInterval(() => {
+      useGameStore.getState().listRooms();
+    }, 3000);
+
+    return () => window.clearInterval(timer);
+  }, [connected, nickname, roomState, listRooms]);
+
+  const handleEnterLobby = () => {
+    if (!nicknameInput.trim() || !playerId) return;
+    setNickname(nicknameInput.trim());
   };
 
-  const inRoom = !!roomState;
+  const handleJoinRoom = (roomId: string) => {
+    if (!nickname || !connected) return;
+    joinRoom(roomId, nickname);
+  };
+
+  const handleChangeName = () => {
+    setNickname('');
+  };
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-green-800 to-green-950 flex flex-col items-center justify-center p-4">
@@ -66,48 +80,150 @@ export default function Lobby() {
         <h1 className="text-4xl font-bold text-center mb-2">🎴 摜蛋</h1>
         <p className="text-center text-gray-500 mb-8">4人對戰 · 合作升級</p>
 
-        {!inRoom ? (
-          <div className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">房間號</label>
-              <input
-                type="text"
-                value={roomId}
-                onChange={(e) => setRoomId(e.target.value)}
-                placeholder="輸入或新建房間號"
-                className="w-full px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-green-500 focus:outline-none text-lg"
-                onKeyDown={(e) => e.key === 'Enter' && handleConnect()}
-              />
-            </div>
+        {roomState ? (
+          <WaitingRoom />
+        ) : !nickname ? (
+          <NameEntry
+            hydrated={hydrated}
+            nickname={nicknameInput}
+            setNickname={setNicknameInput}
+            onSubmit={handleEnterLobby}
+          />
+        ) : (
+          <RoomHall
+            nickname={nickname}
+            connected={connected}
+            rooms={rooms}
+            onRefresh={listRooms}
+            onCreateRoom={createRoom}
+            onJoinRoom={handleJoinRoom}
+            onChangeName={handleChangeName}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">暱稱</label>
-              <input
-                type="text"
-                value={nickname}
-                onChange={(e) => setNickname(e.target.value)}
-                placeholder="你的名字"
-                className="w-full px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-green-500 focus:outline-none text-lg"
-                onKeyDown={(e) => e.key === 'Enter' && handleConnect()}
-              />
-            </div>
+function NameEntry({
+  hydrated,
+  nickname,
+  setNickname,
+  onSubmit,
+}: {
+  hydrated: boolean;
+  nickname: string;
+  setNickname: (value: string) => void;
+  onSubmit: () => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">你的名字</label>
+        <input
+          type="text"
+          value={nickname}
+          onChange={(e) => setNickname(e.target.value)}
+          placeholder="請輸入名字"
+          className="w-full px-4 py-2 border-2 border-gray-300 rounded-lg focus:border-green-500 focus:outline-none text-lg"
+          onKeyDown={(e) => e.key === 'Enter' && onSubmit()}
+        />
+      </div>
 
-            <button
-              onClick={handleConnect}
-            disabled={!hydrated || !roomId.trim() || !nickname.trim()}
-              className="w-full bg-green-600 hover:bg-green-700 disabled:bg-gray-300 text-white font-bold py-3 rounded-lg transition-colors text-lg"
-            >
-              {connected ? '加入房間' : '連線並加入'}
-            </button>
+      <button
+        onClick={onSubmit}
+        disabled={!hydrated || !nickname.trim()}
+        className="w-full bg-green-600 hover:bg-green-700 disabled:bg-gray-300 text-white font-bold py-3 rounded-lg transition-colors text-lg"
+      >
+        進入大廳
+      </button>
+    </div>
+  );
+}
 
-            {!connected && (
-              <p className="text-center text-gray-500 text-sm">
-                💡 若一直卡在這裡，請確認另一個終端已執行：<code className="bg-gray-100 px-1 rounded">npx tsx server.ts</code>
-              </p>
-            )}
+function RoomHall({
+  nickname,
+  connected,
+  rooms,
+  onRefresh,
+  onCreateRoom,
+  onJoinRoom,
+  onChangeName,
+}: {
+  nickname: string;
+  connected: boolean;
+  rooms: RoomSummary[];
+  onRefresh: () => void;
+  onCreateRoom: () => void;
+  onJoinRoom: (roomId: string) => void;
+  onChangeName: () => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <div className="text-sm text-gray-500">歡迎你</div>
+          <div className="text-xl font-bold text-gray-900">{nickname}</div>
+        </div>
+        <button onClick={onChangeName} className="text-sm text-blue-600 hover:text-blue-800 font-medium">
+          更改名字
+        </button>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <button
+          onClick={onCreateRoom}
+          disabled={!connected}
+          className="flex-1 bg-green-600 hover:bg-green-700 disabled:bg-gray-300 text-white font-bold py-3 rounded-lg transition-colors"
+        >
+          + 新增房間
+        </button>
+        <button
+          onClick={onRefresh}
+          disabled={!connected}
+          className="px-4 py-3 bg-gray-100 hover:bg-gray-200 disabled:bg-gray-100 text-gray-700 rounded-lg font-semibold"
+        >
+          重新整理
+        </button>
+      </div>
+
+      {!connected && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 text-amber-800 px-3 py-2 text-sm">
+          正在連線至大廳，請稍候...
+        </div>
+      )}
+
+      <div className="space-y-3">
+        <div className="text-sm font-semibold text-gray-700">現有房間</div>
+
+        {rooms.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
+            目前未有房間，按上方「新增房間」即可開局。
           </div>
         ) : (
-          <WaitingRoom />
+          rooms.map((room) => (
+            <div key={room.roomId} className="rounded-xl border border-gray-200 p-4 bg-white shadow-sm">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-lg font-bold text-gray-900">房間 {room.roomId}</div>
+                  <div className="text-xs text-gray-500 mt-1">
+                    狀態：{room.phase === 'LOBBY' ? '等待中' : room.phase}
+                  </div>
+                  <div className="text-xs text-gray-500 mt-1">
+                    玩家 {room.playerCount}/4 · 真人 {room.humanCount} · Bot {room.botCount}
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => onJoinRoom(room.roomId)}
+                  disabled={!connected || !room.canJoin}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 text-white rounded-lg font-bold transition-colors"
+                >
+                  {room.canJoin ? '加入' : '不可加入'}
+                </button>
+              </div>
+            </div>
+          ))
         )}
       </div>
     </div>
@@ -297,7 +413,7 @@ function SeatSlot({
       ) : (
         <>
           <div className="font-bold text-sm truncate">
-            {seat.isProxyBot ? '🤖 託管中' : seat.isBot ? '🤖 Bot' : seat.playerId.substring(0, 6)}
+            {seat.isProxyBot ? '🤖 託管中' : seat.isBot ? (seat.nickname ?? '🤖 Bot') : (seat.nickname ?? seat.playerId.substring(0, 6))}
           </div>
           <div className="text-xs">
             {seat.isReady ? (

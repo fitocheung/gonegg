@@ -39,6 +39,14 @@ function createRoom(roomId) {
   };
 }
 
+function generateRoomId(existingRooms) {
+  let roomId = '';
+  do {
+    roomId = Math.random().toString(36).substring(2, 6).toUpperCase();
+  } while (existingRooms.has(roomId));
+  return roomId;
+}
+
 function findEmptySeat(room) {
   for (const seat of SEATS) {
     if (!room.players[seat]) return seat;
@@ -61,6 +69,25 @@ function createBotPlayerId(seat) {
 
 function isHumanOwnedSeat(player) {
   return Boolean(player && (!player.isBot || player.isProxyBot === true));
+}
+
+function buildRoomSummary(room, playerId) {
+  const occupiedPlayers = SEATS
+    .map((seat) => room.players[seat])
+    .filter((player) => player !== null);
+
+  const humanCount = occupiedPlayers.filter((player) => isHumanOwnedSeat(player)).length;
+  const botCount = occupiedPlayers.length - humanCount;
+  const alreadyInRoom = playerId ? findSeatByPlayerId(room, playerId) !== null : false;
+
+  return {
+    roomId: room.roomId,
+    phase: room.phase,
+    playerCount: occupiedPlayers.length,
+    humanCount,
+    botCount,
+    canJoin: alreadyInRoom || (room.phase === 'LOBBY' && findEmptySeat(room) !== null),
+  };
 }
 
 export class GameServerDurableObject {
@@ -135,6 +162,27 @@ export class GameServerDurableObject {
     } catch {}
   }
 
+  getRoomSummaries(playerId) {
+    return Array.from(this.rooms.values())
+      .map((room) => buildRoomSummary(room, playerId))
+      .filter((room) => room.playerCount > 0)
+      .sort((a, b) => a.roomId.localeCompare(b.roomId));
+  }
+
+  sendRoomList(ws, playerId) {
+    this.sendTo(ws, {
+      type: 'ROOM_LIST',
+      rooms: this.getRoomSummaries(playerId),
+    });
+  }
+
+  broadcastLobbyRoomLists() {
+    for (const [ws, client] of this.clients) {
+      if (client.roomId) continue;
+      this.sendRoomList(ws, client.playerId);
+    }
+  }
+
   broadcast(room, message, excludeSeat) {
     for (const [ws, client] of this.clients) {
       if (client.roomId !== room.roomId) continue;
@@ -178,6 +226,7 @@ export class GameServerDurableObject {
       initRound(room);
       this.broadcast(room, { type: 'STATE_SYNC', roomState: toClientState(room) });
       this.sendHandsToAll(room);
+      this.broadcastLobbyRoomLists();
       await this.persistRooms();
       await this.runBotTurns(room);
     }
@@ -246,6 +295,12 @@ export class GameServerDurableObject {
     }
 
     switch (message.type) {
+      case 'LIST_ROOMS':
+        this.handleListRooms(ws, client, message.playerId);
+        break;
+      case 'CREATE_ROOM':
+        this.handleCreateRoom(ws);
+        break;
       case 'JOIN_ROOM':
         await this.handleJoin(ws, client, message.roomId, message.playerId, message.nickname);
         break;
@@ -279,6 +334,25 @@ export class GameServerDurableObject {
       default:
         this.sendTo(ws, { type: 'ERROR', message: 'Unknown message type' });
     }
+  }
+
+  handleListRooms(ws, client, playerId) {
+    if (playerId && !client.roomId && client.playerId !== playerId) {
+      this.clients.delete(ws);
+      const nextClient = { ...client, playerId };
+      this.setClient(ws, nextClient);
+      this.sendRoomList(ws, playerId);
+      return;
+    }
+
+    this.sendRoomList(ws, playerId ?? client.playerId);
+  }
+
+  handleCreateRoom(ws) {
+    this.sendTo(ws, {
+      type: 'ROOM_CREATED',
+      roomId: generateRoomId(this.rooms),
+    });
   }
 
   async handleJoin(ws, client, roomId, playerId, nickname) {
@@ -336,6 +410,7 @@ export class GameServerDurableObject {
         return;
       }
 
+      player.nickname = nickname;
       player.isBot = false;
       player.isProxyBot = false;
       player.isDisconnected = false;
@@ -349,7 +424,12 @@ export class GameServerDurableObject {
       });
 
       this.broadcast(room, { type: 'STATE_SYNC', roomState: toClientState(room) });
+      this.broadcastLobbyRoomLists();
       await this.persistRooms();
+
+      if (room.phase === 'PLAYING') {
+        await this.runBotTurns(room);
+      }
       return;
     }
 
@@ -361,6 +441,7 @@ export class GameServerDurableObject {
 
     room.players[seat] = {
       playerId,
+      nickname,
       seat,
       handCardIds: [],
       remaining: 0,
@@ -386,6 +467,7 @@ export class GameServerDurableObject {
     }, seat);
 
     this.broadcast(room, { type: 'STATE_SYNC', roomState: toClientState(room) });
+    this.broadcastLobbyRoomLists();
     await this.persistRooms();
   }
 
@@ -431,6 +513,7 @@ export class GameServerDurableObject {
     room.playerStats[seat] = createEmptyPlayerStats(room.players[seat]);
 
     this.broadcast(room, { type: 'STATE_SYNC', roomState: toClientState(room) });
+    this.broadcastLobbyRoomLists();
     await this.persistRooms();
     await this.maybeStartRound(room);
   }
@@ -454,6 +537,7 @@ export class GameServerDurableObject {
     room.players[seat] = null;
     room.playerStats[seat] = null;
     this.broadcast(room, { type: 'STATE_SYNC', roomState: toClientState(room) });
+    this.broadcastLobbyRoomLists();
     await this.persistRooms();
   }
 
@@ -561,6 +645,7 @@ export class GameServerDurableObject {
       if (room.phase === 'PLAYING') {
         await this.runBotTurns(room);
       }
+      this.broadcastLobbyRoomLists();
       return;
     }
 
@@ -575,6 +660,7 @@ export class GameServerDurableObject {
       this.rooms.delete(client.roomId);
     }
 
+    this.broadcastLobbyRoomLists();
     await this.persistRooms();
   }
 
