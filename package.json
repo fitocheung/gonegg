@@ -8,6 +8,8 @@
     "start": "next start",
     "ws": "npx tsx server.ts",
     "start:ws": "npx tsx server.ts",
+    "cf:dev": "npx wrangler dev",
+    "cf:deploy": "npx wrangler deploy",
     "lint": "eslint",
     "dev:all": "npx tsx server.ts & npx next dev --webpack"
   },

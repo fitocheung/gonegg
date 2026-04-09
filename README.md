@@ -69,73 +69,72 @@ http://192.168.1.20:3000
 你需要分開部署：
 
 - **前端（Next.js）** → Vercel 或 Netlify
-- **WebSocket Server（Node + ws）** → Render / Railway / Fly.io
+- **後端 WebSocket** → Cloudflare Workers + Durable Objects（免信用卡，推薦）
 
 推薦組合：
 
 - **前端：Vercel**
-- **WebSocket：Render**
+- **WebSocket：Cloudflare Workers + Durable Objects**
 
-#### Step 1：部署 WebSocket Server 到 Render
+#### Step 1：部署 WebSocket 到 Cloudflare Workers（免信用卡）
 
-你而家個 repo 已經有 `render.yaml`，所以可以用兩種方式：
+repo 已經幫你準備好以下檔案：
 
-##### 方法 1：用 Blueprint（最方便）
+- `workers/worker.ts`
+- `wrangler.jsonc`
 
-1. 登入 Render
-2. 右上角按 **New +**
-3. 選 **Blueprint**
-4. 連結你的 GitHub repo：`fitocheung/gonegg`
-5. Render 會自動讀取 repo 入面的 `render.yaml`
-6. 直接按 **Apply** / **Create Resources**
+你只需要：
 
-Render 會自動建立一個 Web Service：
+1. 註冊 / 登入 Cloudflare
+2. 在本機打開新 terminal
+3. 先登入 Wrangler：
 
-- Name: `gonegg-ws`
-- Build Command: `npm install`
-- Start Command: `npm run start:ws`
-- Health Check: `/health`
-
-##### 方法 2：手動建立 Web Service
-
-建立一個新的 Web Service，指向這個 repo，設定：
-
-- **Build Command**：`npm install`
-- **Start Command**：`npm run start:ws`
-- **Health Check Path**：`/health`
-
-部署完成後，你會得到一個公開位址，例如：
-
-```text
-https://gonegg-ws.onrender.com
+```bash
+npx wrangler login
 ```
 
-前端要填嘅 WebSocket 位址則係：
+4. 部署 Worker：
 
-```text
-wss://gonegg-ws.onrender.com
+```bash
+npm run cf:deploy
 ```
 
-你亦可以先測試 Render server 是否正常：
+部署成功後，你會見到一個網址，例如：
 
 ```text
-https://gonegg-ws.onrender.com/health
+https://gonegg-ws.your-subdomain.workers.dev
 ```
 
-如果見到類似：
+你可以先測試健康檢查：
+
+```text
+https://gonegg-ws.your-subdomain.workers.dev/health
+```
+
+如果有見到 JSON，例如：
 
 ```json
-{"ok":true,"service":"gonegg-ws"}
+{"ok":true,"service":"gonegg-cloudflare"}
 ```
 
-即代表 WebSocket server 已經成功上線。
+代表後端已成功上線。
+
+前端真正要連線的 WebSocket 位址係：
+
+```text
+wss://gonegg-ws.your-subdomain.workers.dev/ws
+```
+
+> 備註：
+> - 呢個方案唔使 Render，亦唔需要加信用卡
+> - Durable Object 會負責保存房間狀態
 
 #### Step 2：部署前端到 Vercel
 
 將同一個 repo 部署到 Vercel，然後在前端專案設定環境變數：
 
 ```bash
-NEXT_PUBLIC_WS_URL=wss://gonegg-ws.onrender.com
+NEXT_PUBLIC_WS_URL=wss://gonegg-ws.your-subdomain.workers.dev/ws
 ```
 
 建議實際步驟：
@@ -144,15 +143,10 @@ NEXT_PUBLIC_WS_URL=wss://gonegg-ws.onrender.com
 2. 按 **Add New...** → **Project**
 3. Import GitHub repo：`fitocheung/gonegg`
 4. Framework Preset 保持 **Next.js**
-5. 在 **Environment Variables** 加入：
-
-```bash
-NEXT_PUBLIC_WS_URL=wss://你的-render-domain.onrender.com
-```
-
+5. 在 **Environment Variables** 加入上面嗰條 `NEXT_PUBLIC_WS_URL`
 6. 按 **Deploy**
 
-如果你之後改咗 `NEXT_PUBLIC_WS_URL`，記得去 Vercel 按 **Redeploy**。
+如果你之後改咗個 Workers domain，記得返 Vercel 更新 env 後再 **Redeploy**。
 
 #### Step 3：手機直接打開前端網址
 
@@ -163,6 +157,12 @@ https://gonegg.vercel.app
 ```
 
 你同朋友都用手機打開同一網址，輸入相同房間號，即可連線對戰。
+
+---
+
+### 備用方案：Render（可能要信用卡）
+
+如果你之後接受 Render，repo 亦保留咗 `server.ts` + `render.yaml` 做 Node WebSocket 部署；但現階段因為你唔想加信用卡，所以建議直接用 Cloudflare Workers。
 
 ---
 
@@ -202,7 +202,7 @@ PORT=3001
 
 如果你而家想最快同朋友手機開局，我建議：
 
-1. WebSocket server 部署到 **Render**
+1. WebSocket server 部署到 **Cloudflare Workers + Durable Objects**
 2. 前端部署到 **Vercel**
 3. 在 Vercel 設 `NEXT_PUBLIC_WS_URL`
 4. 所有人用手機開前端網址進房
@@ -217,8 +217,8 @@ PORT=3001
 4. 確認可以 join、ready、發牌、出牌
 5. 如果連唔到，先檢查：
    - Vercel 的 `NEXT_PUBLIC_WS_URL` 有冇寫成 `wss://`
-   - Render server 有冇成功開到 `/health`
-   - Render service 有冇睡眠 / 重啟中
+   - Cloudflare Worker 的 `/health` 有冇正常回應
+   - `NEXT_PUBLIC_WS_URL` 有冇填到 `/ws` 路徑
 
 ## 📁 專案結構
 

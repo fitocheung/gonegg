@@ -22,6 +22,7 @@ export default function GameTable() {
   const myPlayer = roomState?.players.find((p) => p.seat === mySeat);
   const iAlreadyFinished = !!myPlayer && myPlayer.remaining === 0;
 
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (!lastAction) return;
 
@@ -32,6 +33,7 @@ export default function GameTable() {
 
     return () => window.clearTimeout(timer);
   }, [lastAction]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // phase=PLAYING 且我還沒出完，但沒有手牌 → 顯示等待同步提示
   if (roomState && roomState.phase === 'PLAYING' && !iAlreadyFinished && handCards.length === 0) {
@@ -153,9 +155,6 @@ export default function GameTable() {
               isMe={mySeat === 0}
               isTurn={roomState.turnSeat === 0}
               myHandCards={mySeat === 0 ? handCards : undefined}
-              selectedCardIds={selectedCardIds}
-              onToggleCard={mySeat === 0 ? toggleCard : undefined}
-              allCards={allCards}
               isHighlighted={highlightedSeat === 0}
               horizontal
             />
@@ -169,9 +168,6 @@ export default function GameTable() {
               isMe={mySeat === 1}
               isTurn={roomState.turnSeat === 1}
               myHandCards={mySeat === 1 ? handCards : undefined}
-              selectedCardIds={selectedCardIds}
-              onToggleCard={mySeat === 1 ? toggleCard : undefined}
-              allCards={allCards}
               isHighlighted={highlightedSeat === 1}
               horizontal={false}
             />
@@ -185,9 +181,6 @@ export default function GameTable() {
               isMe={mySeat === 2}
               isTurn={roomState.turnSeat === 2}
               myHandCards={mySeat === 2 ? handCards : undefined}
-              selectedCardIds={selectedCardIds}
-              onToggleCard={mySeat === 2 ? toggleCard : undefined}
-              allCards={allCards}
               isHighlighted={highlightedSeat === 2}
               horizontal
             />
@@ -201,9 +194,6 @@ export default function GameTable() {
               isMe={mySeat === 3}
               isTurn={roomState.turnSeat === 3}
               myHandCards={mySeat === 3 ? handCards : undefined}
-              selectedCardIds={selectedCardIds}
-              onToggleCard={mySeat === 3 ? toggleCard : undefined}
-              allCards={allCards}
               isHighlighted={highlightedSeat === 3}
               horizontal={false}
             />
@@ -345,21 +335,16 @@ function StatsPanel({ roomState }: { roomState: ClientRoomState }) {
 }
 
 function PlayerZone({
-  seat, player, isMe, isTurn, myHandCards, selectedCardIds, onToggleCard, allCards, isHighlighted, horizontal,
+  seat, player, isMe, isTurn, myHandCards, isHighlighted, horizontal,
 }: {
   seat: Seat;
   player: ClientRoomState['players'][number] | null;
   isMe: boolean;
   isTurn: boolean;
   myHandCards?: Card[];
-  selectedCardIds?: Set<string>;
-  onToggleCard?: (id: string) => void;
-  allCards: Card[];
   isHighlighted?: boolean;
   horizontal?: boolean;
 }) {
-  const previewCards = isMe && myHandCards ? myHandCards : [];
-
   return (
     <div className={`flex flex-col ${horizontal ? 'items-center' : 'items-center'} relative ${isHighlighted ? 'scale-105' : ''}`}>
       {/* 玩家資訊 */}

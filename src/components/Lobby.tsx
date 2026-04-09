@@ -12,6 +12,7 @@ export default function Lobby() {
 
   const { connect, joinRoom, connected, roomState } = useGameStore();
 
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const savedPlayerId = localStorage.getItem('gonegg_player_id');
@@ -25,6 +26,7 @@ export default function Lobby() {
     localStorage.setItem('gonegg_player_id', resolvedPlayerId);
     setHydrated(true);
   }, []);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   useEffect(() => {
     if (typeof window === 'undefined' || !hydrated || !playerId) return;

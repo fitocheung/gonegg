@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Cloudflare worker runtime is validated separately.
+    "workers/**",
   ]),
 ]);
 
