@@ -168,6 +168,12 @@ export function executePlay(
       return [...messages, ...endRound(room)];
     }
 
+    // 若有人已經出完，該輪視為結束，由下一位仍在局中的玩家重新領牌。
+    // 否則下一家可能被迫「跟已出完玩家的最後一手」，造成體感上像卡住。
+    room.tableTopPlay = null;
+    room.lastPlaySeat = null;
+    room.passCount = 0;
+
     // 換下一人出牌（不能換到已結束的人）
     room.turnSeat = nextActiveSeat(room, seat);
   } else {
