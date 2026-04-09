@@ -13,7 +13,7 @@ const TEAM_NAMES = { A: '藍隊', B: '紅隊' };
 export default function GameTable() {
   const {
     roomState, handCards, selectedCardIds, toggleCard,
-    sendPlay, sendPass, recommendPlay, recommendationMode, recommendationReason, setRecommendationMode, mySeat, errorMsg, connected, reconnect, lastAction,
+    sendPlay, sendPass, recommendPlay, recommendationMode, recommendationReason, setRecommendationMode, mySeat, errorMsg, connected, reconnect, disconnect, lastAction,
   } = useGameStore();
   const [highlightedSeat, setHighlightedSeat] = useState<Seat | null>(null);
 
@@ -84,6 +84,12 @@ export default function GameTable() {
           房間：{roomState.roomId} · 我的座位：{SEAT_LABELS[mySeat as Seat]} · {TEAM_NAMES[roomState.players.find((p) => p.seat === mySeat)?.team as 'A' | 'B']}
         </div>
         <div className="flex items-center gap-3">
+          <button
+            onClick={disconnect}
+            className="px-3 py-1.5 rounded-lg bg-red-500 hover:bg-red-600 text-white text-sm font-bold transition-colors"
+          >
+            退出房間
+          </button>
           {teammateControlling && (
             <div className="text-xs font-bold px-3 py-1 rounded-full bg-blue-500/80 text-white shadow-lg">
               🫱‍🫲 隊友控場中

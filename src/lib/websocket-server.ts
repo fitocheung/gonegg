@@ -69,8 +69,8 @@ function buildRoomSummary(room: RoomState, playerId?: string): RoomSummary {
     .map((seat) => room.players[seat])
     .filter((player): player is PlayerState => player !== null);
 
-  const humanCount = occupiedPlayers.filter((player) => isHumanOwnedSeat(player)).length;
-  const botCount = occupiedPlayers.length - humanCount;
+  const humanCount = occupiedPlayers.filter((player) => !player.isBot).length;
+  const botCount = occupiedPlayers.filter((player) => !!player.isBot).length;
   const alreadyInRoom = playerId ? findSeatByPlayerId(room, playerId) !== null : false;
 
   return {
@@ -88,6 +88,15 @@ function getRoomSummaries(playerId?: string): RoomSummary[] {
     .map((room) => buildRoomSummary(room, playerId))
     .filter((room) => room.playerCount > 0)
     .sort((a, b) => a.roomId.localeCompare(b.roomId));
+}
+
+function hasConnectedHumanClientInRoom(roomId: string): boolean {
+  for (const client of clients.values()) {
+    if (client.roomId === roomId && client.seat !== undefined) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function broadcast(room: RoomState, message: ServerMessage, excludeSeat?: Seat): void {
@@ -556,7 +565,8 @@ export function onClose(client: ConnectedClient): void {
   const player = room.players[client.seat];
   if (!player) return;
 
-  const shouldProxyTakeover = !player.isBot && room.phase !== 'LOBBY';
+  const hasOtherConnectedHuman = hasConnectedHumanClientInRoom(client.roomId);
+  const shouldProxyTakeover = !player.isBot && room.phase !== 'LOBBY' && hasOtherConnectedHuman;
   if (shouldProxyTakeover) {
     player.isDisconnected = true;
     player.isProxyBot = true;
@@ -582,8 +592,8 @@ export function onClose(client: ConnectedClient): void {
 
   // 若房間空了，直接刪除避免殘留狀態
   const remaining = [0, 1, 2, 3].filter((s) => room.players[s as Seat] !== null);
-  const hasHumanOwnedPlayer = remaining.some((s) => isHumanOwnedSeat(room.players[s as Seat]));
-  if (remaining.length === 0 || !hasHumanOwnedPlayer) {
+  const hasConnectedHuman = hasConnectedHumanClientInRoom(client.roomId);
+  if (remaining.length === 0 || !hasConnectedHuman) {
     rooms.delete(client.roomId);
   }
 

@@ -76,8 +76,8 @@ function buildRoomSummary(room, playerId) {
     .map((seat) => room.players[seat])
     .filter((player) => player !== null);
 
-  const humanCount = occupiedPlayers.filter((player) => isHumanOwnedSeat(player)).length;
-  const botCount = occupiedPlayers.length - humanCount;
+  const humanCount = occupiedPlayers.filter((player) => !player.isBot).length;
+  const botCount = occupiedPlayers.filter((player) => !!player.isBot).length;
   const alreadyInRoom = playerId ? findSeatByPlayerId(room, playerId) !== null : false;
 
   return {
@@ -174,6 +174,15 @@ export class GameServerDurableObject {
       type: 'ROOM_LIST',
       rooms: this.getRoomSummaries(playerId),
     });
+  }
+
+  hasConnectedHumanClientInRoom(roomId) {
+    for (const [, client] of this.clients) {
+      if (client.roomId === roomId && client.seat !== undefined) {
+        return true;
+      }
+    }
+    return false;
   }
 
   broadcastLobbyRoomLists() {
@@ -632,7 +641,8 @@ export class GameServerDurableObject {
     const player = room.players[client.seat];
     if (!player) return;
 
-    const shouldProxyTakeover = !player.isBot && room.phase !== 'LOBBY';
+    const hasOtherConnectedHuman = this.hasConnectedHumanClientInRoom(client.roomId);
+    const shouldProxyTakeover = !player.isBot && room.phase !== 'LOBBY' && hasOtherConnectedHuman;
     if (shouldProxyTakeover) {
       player.isDisconnected = true;
       player.isProxyBot = true;
@@ -655,8 +665,8 @@ export class GameServerDurableObject {
     this.broadcast(room, { type: 'STATE_SYNC', roomState: toClientState(room) });
 
     const remaining = SEATS.filter((seat) => room.players[seat] !== null);
-    const hasHumanOwnedPlayer = remaining.some((seat) => isHumanOwnedSeat(room.players[seat]));
-    if (remaining.length === 0 || !hasHumanOwnedPlayer) {
+    const hasConnectedHuman = this.hasConnectedHumanClientInRoom(client.roomId);
+    if (remaining.length === 0 || !hasConnectedHuman) {
       this.rooms.delete(client.roomId);
     }
 
